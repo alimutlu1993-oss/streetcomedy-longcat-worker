@@ -5,7 +5,7 @@ FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
 ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 HF_HUB_ENABLE_HF_TRANSFER=1 \
     LONGCAT_MODELS=/models LONGCAT_REPO=/opt/LongCat-Video
 RUN rm -f /etc/apt/sources.list.d/*.list; \
-    apt-get update && apt-get install -y --no-install-recommends python3.10 python3-pip git ffmpeg wget ca-certificates libsndfile1 \
+    apt-get update && apt-get install -y --no-install-recommends python3.10 python3-pip git ffmpeg wget ca-certificates libsndfile1 build-essential python3.10-dev \
     && ln -sf /usr/bin/python3.10 /usr/bin/python && rm -rf /var/lib/apt/lists/*
 
 # torch 2.6.0 aus PyPI ist die CUDA-12.4-Variante
