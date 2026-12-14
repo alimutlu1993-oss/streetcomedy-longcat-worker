@@ -37,16 +37,27 @@ class Monitor(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.stop = False; self.rows = []; self.t0 = time.time()
-        self.peak_ram = 0; self.peak_vram = 0; self.ram_total = None; self.vram_total = None
+        self.peak_ram = 0; self.peak_vram = 0; self.ram_quelle = None; self.ram_total = None; self.vram_total = None
 
     def sample(self):
         ram = vram = None
-        try:
-            m = dict(l.split(":")[0:2] for l in open("/proc/meminfo").read().splitlines())
-            tot = int(m["MemTotal"].split()[0]); av = int(m["MemAvailable"].split()[0])
-            ram = round((tot - av) / 1048576, 1); self.ram_total = round(tot / 1048576, 1)
-        except Exception:
-            pass
+        for cur, lim in (("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.max"),
+                         ("/sys/fs/cgroup/memory/memory.usage_in_bytes", "/sys/fs/cgroup/memory/memory.limit_in_bytes")):
+            try:                                   # Container-RAM (massgeblich fuer OOM-Kill), nicht Host-RAM
+                ram = round(int(open(cur).read()) / 1073741824, 1)
+                l = open(lim).read().strip()
+                self.ram_total = round(int(l) / 1073741824, 1) if l.isdigit() and int(l) < 1 << 50 else "kein Limit"
+                self.ram_quelle = "cgroup"
+                break
+            except Exception:
+                ram = None
+        if ram is None:
+            try:
+                m = dict(l.split(":")[0:2] for l in open("/proc/meminfo").read().splitlines())
+                tot = int(m["MemTotal"].split()[0]); av = int(m["MemAvailable"].split()[0])
+                ram = round((tot - av) / 1048576, 1); self.ram_total = round(tot / 1048576, 1); self.ram_quelle = "host"
+            except Exception:
+                pass
         try:
             o = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
                                capture_output=True, text=True, timeout=5).stdout.split(",")
@@ -62,7 +73,7 @@ class Monitor(threading.Thread):
             self.sample(); time.sleep(5)
 
     def summary(self):
-        return {"ram_peak_gb": self.peak_ram, "ram_total_gb": self.ram_total,
+        return {"ram_quelle": self.ram_quelle, "ram_peak_gb": self.peak_ram, "ram_limit_oder_total_gb": self.ram_total,
                 "vram_peak_gb": self.peak_vram, "vram_total_gb": self.vram_total,
                 "verlauf_s_ramGB_vramGB": self.rows[::2][:240]}
 
@@ -151,8 +162,10 @@ def _run_script(cmd, env, cwd, max_gen, t_start):
                 m = TQDM.search(line)
                 if m:
                     n, tot = int(m.group(1)), int(m.group(2))
-                    key = f"seg{len([e for e in events if 'Generating segment' in e[1]]) + 1}"
-                    steps[f"{key}_von_{tot}"] = n
+                    if tot == 8:                   # nur die Denoising-Schritte (8 je Segment), nicht Shard-Laden o. a.
+                        if n == 1: steps["segmente_gestartet"] = steps.get("segmente_gestartet", 0) + 1
+                        if n == 8: steps["segmente_fertig"] = steps.get("segmente_fertig", 0) + 1
+                        steps["letzter_schritt"] = f"{n}/8"
                     continue
                 log_lines.append(line)
                 if len(log_lines) > 4000: del log_lines[:1000]

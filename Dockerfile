@@ -23,5 +23,7 @@ RUN git clone https://github.com/meituan-longcat/LongCat-Video /opt/LongCat-Vide
     cd /opt/LongCat-Video && git checkout ${LONGCAT_COMMIT}
 
 WORKDIR /app
-COPY handler.py download_models.py /app/
+COPY patch_loader.py handler.py download_models.py /app/
+# einzige Aenderung am offiziellen Code: RAM-Spitze beim INT8-Laden (siehe patch_loader.py)
+RUN python /app/patch_loader.py
 CMD ["python", "-u", "/app/handler.py"]
